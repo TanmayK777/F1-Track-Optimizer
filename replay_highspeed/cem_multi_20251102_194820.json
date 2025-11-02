@@ -1,0 +1,14 @@
+{
+  "best_avg_score": 32.462905591439,
+  "best_params": {
+    "k_stanley": 0.048224960247869174,
+    "k_heading": 0.9546614205397042,
+    "lookahead_m": 13.580556011862669,
+    "base_speed": 100.0,
+    "kp_v": 0.29739450902734843,
+    "steer_sign": -1.0
+  },
+  "per_track_scores": [
+    32.462905591439
+  ]
+}
