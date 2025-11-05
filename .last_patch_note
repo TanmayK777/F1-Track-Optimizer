@@ -1,0 +1,1 @@
+Patched cem_tuner.py: added heavy penalty for non-completed laps and include 'completed' and raw/adj scores in per-candidate JSON. Smoke test will be run.

@@ -1,4 +1,0 @@
-Oval
-mean_offset=5.177 m
-mean_heading=10.752 °
-mean_speed=88.334 m/s

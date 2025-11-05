@@ -98,7 +98,7 @@ def shadow_rollout(track, base_params, start_state, dt, horizon):
 
 # ----------------------------- Online tuner sim -----------------------------
 def run_with_online_tuning(
-    track_path="tracks/oval.json",
+    track_path="tracks/monza_track_fixed.json",
     steps=2500,
     dt=0.01,
     # base physics
@@ -112,7 +112,7 @@ def run_with_online_tuning(
     num_candidates=10,     # perturbations each adaptation
     sigma={"k_stanley":0.15, "k_heading":0.2, "lookahead_m":2.0, "base_speed":5.0, "kp_v":0.05},
     alpha=0.4,             # learning rate toward the best candidate
-    save_dir="replay_highspeed",
+    save_dir="replay_highspeed_monza",
 ):
     os.makedirs(save_dir, exist_ok=True)
 
@@ -204,9 +204,9 @@ def run_with_online_tuning(
             param_trace.append(dict(step=step, **{k:float(P[k]) for k in ["k_stanley","k_heading","lookahead_m","base_speed","kp_v"]}))
 
     # ---------------------- Save & Plot ----------------------
-    os.makedirs("replay_highspeed", exist_ok=True)
+    os.makedirs("replay_highspeed_monza", exist_ok=True)
     ts = time.strftime("%Y%m%d_%H%M%S")
-    base = os.path.join("replay_highspeed", f"online_tune_{ts}")
+    base = os.path.join("replay_highspeed_monza", f"online_tune_{ts}")
 
     # path
     fig, ax = plt.subplots(figsize=(8,7))

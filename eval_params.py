@@ -62,14 +62,14 @@ def run_episode(track, params, steps=2500, dt=0.01):
     return (xs, ys, offs, hdrs, vels, mean_off, mean_hdr, mean_v)
 
 if __name__ == "__main__":
-    os.makedirs("replay_highspeed", exist_ok=True)
-    latest = sorted(glob.glob("replay_highspeed/cem_best_*.json"))[-1]
+    os.makedirs("replay_highspeed_monza", exist_ok=True)
+    latest = sorted(glob.glob("replay_highspeed_monza/cem_best_*.json"))[-1]
     with open(latest) as f:
         best = json.load(f)
     P = best["best_params"]
 
     tracks = [
-        "tracks/oval.json",
+        "tracks/monza_track_fixed.json",
         # add more: "tracks/monza.json", "tracks/silverstone.json", ...
     ]
 
@@ -78,7 +78,7 @@ if __name__ == "__main__":
         track = Track.from_json(tp)
         xs, ys, offs, hdrs, vels, mo, mh, mv = run_episode(track, P)
 
-        base = f"replay_highspeed/eval_{track.name}_{ts}"
+        base = f"replay_highspeed_monza/eval_{track.name}_{ts}"
         # path
         fig, ax = plt.subplots(figsize=(8,7))
         ax.plot(track.centerline[:,0], track.centerline[:,1], "k--", label="Centerline")

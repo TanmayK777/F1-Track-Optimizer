@@ -13,7 +13,7 @@ def multi_score(params, track_paths, steps=2500, dt=0.01):
         scores.append(s)
     return float(np.mean(scores)), scores
 
-def cem_multitrack(track_paths, generations=6, pop_size=24, elite_frac=0.25, steps=2500, dt=0.01, save_dir="replay_highspeed"):
+def cem_multitrack(track_paths, generations=6, pop_size=24, elite_frac=0.25, steps=2500, dt=0.01, save_dir="replay_monza"):
     os.makedirs(save_dir, exist_ok=True)
     mean = np.array([0.10, 1.5, 9.0, 90.0, 0.45], dtype=float)
     std  = np.array([0.10, 0.6, 4.0, 10.0, 0.12], dtype=float)
@@ -51,7 +51,7 @@ def cem_multitrack(track_paths, generations=6, pop_size=24, elite_frac=0.25, ste
 
 if __name__ == "__main__":
     tracks = [
-        "tracks/oval.json",
+    "tracks/monza_track_fixed.json",
         # add more files here:
         # "tracks/monza.json", "tracks/silverstone.json",
     ]

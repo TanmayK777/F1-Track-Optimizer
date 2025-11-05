@@ -1,0 +1,15 @@
+{
+  "generation": 7,
+  "pop_index": 8,
+  "raw_score": 1319.0260095708654,
+  "adj_score": 1319.0260095708654,
+  "completed": true,
+  "params": {
+    "k_stanley": 0.015742656272528334,
+    "k_heading": 2.148995483869659,
+    "lookahead_m": 11.148462678767121,
+    "base_speed": 176.93987070388778,
+    "kp_v": 0.6118344829453302,
+    "steer_sign": -1.0
+  }
+}

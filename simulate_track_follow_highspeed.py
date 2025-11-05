@@ -1,5 +1,5 @@
 # replay_highspeed.py
-import os, time
+import os, time, json
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -13,7 +13,7 @@ def clamp(x, lo, hi):
     return lo if x < lo else hi if x > hi else x
 
 def follow_track(
-    track_path="tracks/oval.json",
+    track_path="tracks/monza_track_fixed.json",
     steps=4000,
     dt=0.01,
     mu_base=1.6,
@@ -110,10 +110,10 @@ def follow_track(
         dlog.append(steer_deg)
 
     # ===================== SAVE TO REPLAY_HIGHSPEED =====================
-    os.makedirs("replay_highspeed", exist_ok=True)
+    os.makedirs("replay_highspeed_monza", exist_ok=True)
     tag = f"HS_v{int(base_speed)}_dt{int(dt*1000)}ms"
     ts = time.strftime("%Y%m%d_%H%M%S")
-    base = f"replay_highspeed/run_{ts}_{tag}"
+    base = f"replay_highspeed_monza/run_{ts}_{tag}"
 
     # Path visualization
     fig, ax = plt.subplots(figsize=(8, 7))
@@ -125,7 +125,7 @@ def follow_track(
     ax.set_title(f"High-speed Controller — {track.name}")
     fig.tight_layout()
     fig.savefig(f"{base}_path.png", dpi=220)
-    plt.show()
+    plt.close(fig)
 
     # Metrics visualization
     fig2, axs = plt.subplots(4, 1, figsize=(9, 8), sharex=True)
@@ -142,9 +142,29 @@ def follow_track(
         a.grid(True, ls=":")
     fig2.tight_layout()
     fig2.savefig(f"{base}_metrics.png", dpi=220)
-    plt.show()
+    plt.close(fig2)
 
-    print(f"\n✅ High-speed replay saved:\n  {base}_path.png\n  {base}_metrics.png")
+    # save summary and logs
+    summary_txt = f"{base}_summary.txt"
+    with open(summary_txt, "w") as f:
+        mo = float(np.mean(np.abs(offs)))
+        mh = float(np.mean(np.abs(herr)))
+        mv = float(np.mean(vlog))
+        f.write(f"{track.name}\nmean_offset={mo:.3f} m\nmean_heading={mh:.3f} °\nmean_speed={mv:.3f} m/s\n")
+
+    logs = {
+        "path_x": xs,
+        "path_y": ys,
+        "offsets": offs,
+        "heading_deg": herr,
+        "speeds": vlog,
+        "steer_deg": dlog,
+        "tag": tag,
+    }
+    with open(f"{base}_logs.json", "w") as f:
+        json.dump(logs, f, indent=2)
+
+    print(f"\n✅ High-speed replay saved:\n  {base}_path.png\n  {base}_metrics.png\n  {summary_txt}\n  {base}_logs.json")
 
 if __name__ == "__main__":
     follow_track()

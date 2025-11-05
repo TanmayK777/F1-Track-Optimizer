@@ -77,8 +77,8 @@ def run_once(track, params, steps=2500, dt=0.01):
     }
 
 def tuner():
-    os.makedirs("replay_highspeed", exist_ok=True)
-    track = Track.from_json("tracks/oval.json")
+    os.makedirs("replay_highspeed_monza", exist_ok=True)
+    track = Track.from_json("tracks/monza_track_fixed.json")
 
     # search grid
     k_stanleys = [0.05, 0.1, 0.2, 0.3]
@@ -114,12 +114,11 @@ def tuner():
     fig.tight_layout()
 
     ts = time.strftime("%Y%m%d_%H%M%S")
-    path = f"replay_highspeed/tuner_best_{ts}.png"
+    path = f"replay_highspeed_monza/tuner_best_{ts}.png"
     fig.savefig(path, dpi=220)
-    plt.show()
-
-    json.dump(results, open(f"replay_highspeed/tuner_results_{ts}.json","w"), indent=2)
-    print(f"\n✅ Saved all runs → replay_highspeed/tuner_results_{ts}.json")
+    plt.close(fig)
+    json.dump(results, open(f"replay_highspeed_monza/tuner_results_{ts}.json","w"), indent=2)
+    print(f"\n✅ Saved all runs → replay_highspeed_monza/tuner_results_{ts}.json")
     print(f"🏁 Best parameters:\n{ {k:v for k,v in best.items() if k in ['k_stanley','k_heading','lookahead_m','base_speed','kp_v']} }")
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 # simulate_track_follow.py
 import os
 import time
+import json
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -11,7 +12,7 @@ from f1_env.bicycle_model import BicycleModel
 G = 9.81  # gravity (m/s^2)
 
 def follow_track(
-    track_path: str = "tracks/oval.json",
+    track_path: str = "tracks/monza_track_fixed.json",
     steps: int = 800,
     dt: float = 0.05,
     mu: float = 1.2,
@@ -100,10 +101,10 @@ def follow_track(
     # -------------------------------------------------------------------------
     # Save figures to replay/
     # -------------------------------------------------------------------------
-    os.makedirs("replay", exist_ok=True)
+    os.makedirs("replay_monza", exist_ok=True)
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     tag = f"L{lookahead_m}_KS{int(k_stanley*100):02d}_KH{int(k_heading*100):02d}_V{int(base_speed)}_SS{int(STEER_SIGN)}"
-    base_name = f"replay/run_{timestamp}_{tag}"
+    base_name = f"replay_monza/run_{timestamp}_{tag}"
 
     # Path figure
     fig, ax = plt.subplots(figsize=(7, 7))
@@ -115,7 +116,7 @@ def follow_track(
     ax.grid(True, ls=":")
     fig.tight_layout()
     fig.savefig(f"{base_name}_path.png", dpi=200)
-    plt.show()
+    plt.close(fig)
 
     # Metrics figure
     fig2, axs = plt.subplots(3, 1, figsize=(8, 7), sharex=True)
@@ -126,9 +127,29 @@ def follow_track(
         a.grid(True, ls=":")
     fig2.tight_layout()
     fig2.savefig(f"{base_name}_metrics.png", dpi=200)
-    plt.show()
+    plt.close(fig2)
 
-    print(f"\nSaved:\n  {base_name}_path.png\n  {base_name}_metrics.png")
+    # Save a small summary and raw logs (so folder mirrors original replay/ contents)
+    summary_txt = f"{base_name}_summary.txt"
+    with open(summary_txt, "w") as f:
+        mo = float(np.mean(np.abs(offsets)))
+        mh = float(np.mean(np.abs(h_errs)))
+        mv = float(np.mean(speeds))
+        f.write(f"{track.name}\nmean_offset={mo:.3f} m\nmean_heading={mh:.3f} °\nmean_speed={mv:.3f} m/s\n")
+
+    # save raw logs (may be large) as JSON for later inspection
+    logs = {
+        "path_x": xs,
+        "path_y": ys,
+        "offsets": offsets,
+        "heading_deg": h_errs,
+        "speeds": speeds,
+        "tag": tag,
+    }
+    with open(f"{base_name}_logs.json", "w") as f:
+        json.dump(logs, f, indent=2)
+
+    print(f"\nSaved:\n  {base_name}_path.png\n  {base_name}_metrics.png\n  {summary_txt}\n  {base_name}_logs.json")
 
 if __name__ == "__main__":
     follow_track()

@@ -1,6 +1,9 @@
 # cem_tuner.py
 import os, time, json, argparse
 import numpy as np
+import matplotlib
+# use non-interactive backend so plots can be saved without a display (prevents Tk errors)
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 from f1_env.track import Track
@@ -9,32 +12,54 @@ from f1_env.bicycle_model import BicycleModel
 
 G = 9.81
 
+# cem_tuner.py
+import os, time, json, argparse
+import numpy as np
+import matplotlib.pyplot as plt
+
+from f1_env.track import Track
+from f1_env.track_math import TrackMath
+from f1_env.bicycle_model import BicycleModel
+
+G = 9.81
+
+
 # -------------------- scoring --------------------
-def score_run(offsets, h_errs_deg, speeds, target_v):
+def score_run(offsets, h_errs_deg, speeds, target_v, completed=False):
     if len(offsets) == 0:
         return -1e9
     mean_off = float(np.mean(np.abs(offsets)))
     mean_hdr = float(np.mean(np.abs(h_errs_deg)))
     mean_v   = float(np.mean(speeds))
-    # higher is better (speed rewarded, error penalized)
-    return ( + 0.50 * min(mean_v, target_v)    # reward going fast, cap at target
-             - 2.00 * mean_off                 # penalize lateral deviation
-             - 0.10 * mean_hdr )               # penalize heading error
+    # Base score calculation - higher is better
+    score = (+ 2.00 * min(mean_v, target_v)    # Even more reward for speed
+            - 1.00 * mean_off                  # Further reduced penalty for deviation
+            - 0.03 * mean_hdr)                 # Further reduced heading penalty
+    # Massive completion bonus to strongly prioritize finishing laps
+    if completed:
+        score += 1000.0  # Much larger bonus for completing a lap
+    return score
+
 
 # -------------------- one full simulation --------------------
-def run_episode(track, params, steps=2500, dt=0.01):
+def run_episode(track, params, steps=6000, dt=0.01):
+    """Run one episode and attempt to complete one lap.
+
+    Returns a dict with keys: path, offsets, h_errs_deg, speeds, score, completed
+    """
     car = BicycleModel(dt=dt)
     car.wheelbase = 3.6
-    car.max_steer = np.radians(18.0)
-    car.max_accel = 10.0
-    car.max_brake = -18.0
-    car.max_speed = 100.0
+    car.max_steer = np.radians(25.0)  # Even more steering angle
+    car.max_accel = 20.0  # Much higher acceleration
+    car.max_brake = -25.0  # Stronger brakes
+    car.max_speed = 200.0  # Much higher max speed
 
     # start aligned, small offset, rolling
     t0 = track.tangent[0]
     yaw0 = np.degrees(np.arctan2(t0[1], t0[0]))
     x0, y0 = track.centerline[0]
-    car.reset(x=x0, y=y0 - 0.5, yaw_deg=yaw0, v=25.0)
+    # start with an even higher initial speed
+    car.reset(x=x0, y=y0 - 0.5, yaw_deg=yaw0, v=60.0)
 
     # unpack controller
     ks    = float(params["k_stanley"])
@@ -45,11 +70,16 @@ def run_episode(track, params, steps=2500, dt=0.01):
     sign  = float(params.get("steer_sign", -1.0))
 
     mu_base = 1.6
-    df_c    = 0.015    # downforce ~ v^2
+    df_c    = 0.015
 
     xs, ys, offs, herrs, speeds = [], [], [], [], []
 
-    for _ in range(steps):
+    # starting along-track position
+    i_start = TrackMath.nearest_index(track, np.array([car.x, car.y]))
+    s_start = float(track.s[i_start])
+    track_len = float(track.length)
+
+    for step_idx in range(steps):
         pos   = np.array([car.x, car.y])
         i_near = TrackMath.nearest_index(track, pos)
         i_aim  = TrackMath.index_with_lookahead(track, i_near, la)
@@ -73,46 +103,81 @@ def run_episode(track, params, steps=2500, dt=0.01):
         throttle = max(a_cmd, 0.0)
         brake    = max(-a_cmd, 0.0)
 
-        car.set_controls(throttle=throttle, brake=brake, steer_deg=steer_deg)
-        x, y, yaw_deg, v = car.step()
+        try:
+            car.set_controls(throttle=throttle, brake=brake, steer_deg=steer_deg)
+            x, y, yaw_deg, v = car.step()
+        except Exception as e:
+            # numerical error - abort this episode and return a very low score
+            print(f"Simulation error in run_episode: {e}")
+            return {
+                "path": (xs, ys),
+                "offsets": offs,
+                "h_errs_deg": herrs,
+                "speeds": speeds,
+                "score": -1e6,
+                "completed": False
+            }
 
         xs.append(x); ys.append(y)
         offs.append(d); herrs.append(np.degrees(h_err)); speeds.append(v)
 
+        # check lap completion by comparing along-track distance
+        i_now = i_near
+        s_now = float(track.s[i_now])
+        if s_now >= s_start:
+            dist_along = s_now - s_start
+        else:
+            dist_along = (track_len - s_start) + s_now
+
+        # if we've traversed the full track length, consider lap complete
+        # use full 100% to require a full lap
+        if dist_along >= 1.0 * track_len:
+            return {
+                "path": (xs, ys),
+                "offsets": offs,
+                "h_errs_deg": herrs,
+                "speeds": speeds,
+                # include completed=True so scoring knows the lap was finished
+                "score": score_run(offs, herrs, speeds, vset, completed=True),
+                "completed": True
+            }
+
+    # episode ended without completing a lap
     return {
         "path": (xs, ys),
         "offsets": offs,
         "h_errs_deg": herrs,
         "speeds": speeds,
-        "score": score_run(offs, herrs, speeds, vset)
+        "score": score_run(offs, herrs, speeds, vset, completed=False),
+        "completed": False
     }
+
 
 # -------------------- CEM tuner --------------------
 def cem_tune(
-    track_path="tracks/oval.json",
-    steps=2500, dt=0.01,
-    # CEM hyperparams
-    generations=6,      # number of CEM updates
-    pop_size=24,        # candidates per generation
-    elite_frac=0.25,    # top fraction to keep
+    track_path="tracks/monza_track.json",
+    steps=10000,
+    dt=0.01,
+    generations=6,
+    pop_size=24,
+    elite_frac=0.25,
     seed=42,
-    save_dir="replay_highspeed"
+    save_dir="replay_monza",
 ):
     np.random.seed(seed)
     os.makedirs(save_dir, exist_ok=True)
     track = Track.from_json(track_path)
 
     # Parameter vector: [k_stanley, k_heading, lookahead_m, base_speed, kp_v]
-    # Initialize with your low-speed winners, but broad std to explore.
-    mean = np.array([0.10, 1.5, 9.0, 90.0, 0.45], dtype=float)
-    std  = np.array([0.10, 0.6, 4.0, 10.0, 0.12], dtype=float)
+    mean = np.array([0.06, 2.0, 15.0, 150.0, 0.60], dtype=float)  # Much higher base speed, longer lookahead
+    std  = np.array([0.06, 1.0, 8.0, 20.0, 0.20], dtype=float)    # Even wider exploration
 
     bounds = np.array([
-        [0.00005,  0.2],   # k_stanley
-        [0.4,      3.5],   # k_heading
-        [4.0,     36.0],   # lookahead_m
-        [50.0,   100.0],   # base_speed (m/s)
-        [0.15,     0.70],  # kp_v
+        [0.00005,  0.4],   # k_stanley (even more aggressive correction)
+        [0.4,      5.0],   # k_heading (more aggressive steering)
+        [8.0,     50.0],   # lookahead_m (much longer lookahead for higher speeds)
+        [80.0,   180.0],   # base_speed (m/s) (much higher speed range)
+        [0.20,     1.00],  # kp_v (more aggressive speed control)
     ])
 
     best = None
@@ -138,7 +203,40 @@ def cem_tune(
                 kp_v=float(kv), steer_sign=-1.0
             )
             res = run_episode(track, params, steps=steps, dt=dt)
-            results.append((res["score"], params, res))
+            # apply penalty for non-completions so CEM prefers candidates that finish a lap
+            raw_score = float(res.get("score", -1e6))
+            if not res.get("completed", False):
+                adj_score = raw_score - 1e5
+            else:
+                adj_score = raw_score
+            results.append((adj_score, params, res))
+
+            # Save individual candidate plot and json for this generation (include completed/raw/adj)
+            try:
+                ts_i = time.strftime("%Y%m%d_%H%M%S")
+                cand_base = os.path.join(save_dir, f"gen_{g:02d}_pop_{i:02d}_{ts_i}")
+                pxs, pys = res["path"]
+                plt.figure(figsize=(8,6))
+                plt.plot(track.centerline[:,0], track.centerline[:,1], 'k--', linewidth=1)
+                plt.plot(pxs, pys, 'b-', linewidth=1)
+                plt.gca().set_aspect('equal')
+                plt.title(f"Gen {g} Pop {i} | raw: {raw_score:.2f} adj: {adj_score:.2f} comp: {res.get('completed',False)}")
+                plt.tight_layout()
+                plt.savefig(f"{cand_base}.png", dpi=220)
+                plt.close()
+
+                cand_out = {
+                    "generation": g,
+                    "pop_index": i,
+                    "raw_score": raw_score,
+                    "adj_score": adj_score,
+                    "completed": bool(res.get('completed', False)),
+                    "params": params
+                }
+                with open(f"{cand_base}.json","w") as f:
+                    json.dump(cand_out, f, indent=2)
+            except Exception as e:
+                print(f"Warning: could not save candidate output gen{g} pop{i}: {e}")
 
         # sort by score desc
         results.sort(key=lambda r: r[0], reverse=True)
@@ -154,7 +252,6 @@ def cem_tune(
         beta = 0.7
         mean = beta * mean + (1 - beta) * new_mean
         std  = beta * std  + (1 - beta) * new_std
-
         # track best
         if best is None or results[0][0] > best[0]:
             best = results[0]
@@ -168,6 +265,36 @@ def cem_tune(
             "elite_best_params": elites[0][1]
         })
         print(f"Gen {g}: best={results[0][0]:.3f} params={results[0][1]}")
+        
+        # Save plot for this generation's best result
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        gen_base = os.path.join(save_dir, f"gen_{g:02d}_best_{ts}")
+        
+        try:
+            xs, ys = results[0][2]["path"]
+            plt.figure(figsize=(8,7))
+            plt.plot(track.centerline[:,0], track.centerline[:,1], "k--", label="Centerline")
+            plt.plot(xs, ys, "r-", lw=2, label=f"Gen {g} Best Path")
+            plt.gca().set_aspect("equal","box")
+            plt.legend()
+            plt.grid(ls=":")
+            plt.title(f"Generation {g} Best | Score={results[0][0]:.2f}")
+            plt.tight_layout()
+            plt.savefig(f"{gen_base}.png")
+            plt.close()
+        except Exception as e:
+            print(f"Warning: Could not save plot for generation {g}: {e}")
+
+        # Save parameters for this generation
+        gen_results = {
+            "generation": g,
+            "best_score": float(results[0][0]),
+            "best_params": results[0][1],
+            "all_scores": [float(r[0]) for r in results],
+            "all_params": [r[1] for r in results]
+        }
+        with open(f"{gen_base}.json","w") as f:
+            json.dump(gen_results, f, indent=2)
 
     # save best plot + json
     ts = time.strftime("%Y%m%d_%H%M%S")
@@ -179,7 +306,7 @@ def cem_tune(
     ax.plot(xs, ys, "r-", lw=2, label="Best Path")
     ax.set_aspect("equal","box"); ax.legend(); ax.grid(ls=":")
     ax.set_title(f"CEM Best | Score={best[0]:.2f}")
-    fig.tight_layout(); fig.savefig(f"{base}.png", dpi=220); plt.show()
+    fig.tight_layout(); fig.savefig(f"{base}.png", dpi=220); plt.close(fig)
 
     out = {
         "best_score": float(best[0]),
@@ -189,12 +316,36 @@ def cem_tune(
     with open(f"{base}.json","w") as f:
         json.dump(out, f, indent=2)
 
-    print(f"\n✅ Saved:\n  {base}.png\n  {base}.json")
-    print("🏁 Best params:", best[1])
+    print(f"\nSaved:\n  {base}.png\n  {base}.json")
+    print("Final Best params:", best[1])
+
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--track", default="tracks/oval.json")
+    ap.add_argument("--track", default="tracks/monza_track.json")
+    ap.add_argument("--steps", type=int, default=10000)
+    ap.add_argument("--dt", type=float, default=0.01)
+    ap.add_argument("--generations", type=int, default=6)
+    ap.add_argument("--pop", type=int, default=24)
+    ap.add_argument("--elite_frac", type=float, default=0.25)
+    ap.add_argument("--seed", type=int, default=42)
+    args = ap.parse_args()
+
+    cem_tune(
+        track_path=args.track,
+        steps=args.steps,
+        dt=args.dt,
+        generations=args.generations,
+        pop_size=args.pop,
+        elite_frac=args.elite_frac,
+        seed=args.seed
+    )
+
+
+if __name__ == "__main__":
+    main()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--track", default="tracks/monza_track.json")
     ap.add_argument("--steps", type=int, default=2500)
     ap.add_argument("--dt", type=float, default=0.01)
     ap.add_argument("--generations", type=int, default=6)
