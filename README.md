@@ -15,6 +15,14 @@ This repository includes:
 - a more advanced CEM-based tuning workflow for searching for better controller settings
 - utilities for loading tracks and visualizing the results
 
+## Why I built it
+
+I built this project to explore how a vehicle can follow a path autonomously using control theory rather than relying on a complicated black-box approach. The core idea is to combine track geometry, vehicle dynamics, and feedback control in a simple environment where the behavior is easy to inspect and tune.
+
+What interested me most was the challenge of translating a real-world control problem into something computationally simple but still meaningful. In this project, the car uses a Stanley-style controller to correct lateral error, while speed is regulated based on curvature and grip limits. That makes it a good example of how classical control methods can still be very effective in a simulation setting.
+
+I’m also a big Formula 1 fan, and Monza is my favorite track. That passion was a big part of the motivation behind this project, because it made the whole idea of modeling high-speed cornering and race-track navigation feel much more personal and exciting.
+
 ## Project structure
 
 - `simulate_track_follow.py` — simple end-to-end simulation that saves a path plot and metrics
