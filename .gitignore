@@ -1,3 +1,18 @@
 
-# Large outputs
-replay_highspeed/*.json
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.venv/
+venv/
+
+# Project outputs
+replay_*/
+replay*/
+*.png
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

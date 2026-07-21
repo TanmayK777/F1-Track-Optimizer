@@ -10,6 +10,8 @@ from .geom_utils import (
     cumulative_arclength
 )
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
 class Track:
     """Represents a racing track with centerline, width, curvature, and helper functions."""
     
@@ -35,7 +37,16 @@ class Track:
     @classmethod
     def from_json(cls, path):
         """Load a track definition from a JSON file."""
-        data = json.loads(Path(path).read_text())  # read and parse JSON data
+        candidate = Path(path)
+        if not candidate.is_absolute():
+            candidate = PROJECT_ROOT / candidate
+
+        if not candidate.exists():
+            fallback = candidate.with_name("monza_track.json")
+            if fallback.exists():
+                candidate = fallback
+
+        data = json.loads(candidate.read_text())  # read and parse JSON data
         return cls(
             name=data["name"],
             width_m=float(data["width_m"]),
